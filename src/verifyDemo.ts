@@ -118,7 +118,7 @@ export async function runVerification(file: File, onStep: (u: StepUpdate) => voi
             fingerprint: cipherHash,
             preview: hexPreview(cipher),
             previewKind: 'hex',
-            check: { label: 'Different from your file’s fingerprint', ok: cipherHash !== originalHash },
+            check: { label: 'Looks nothing like your file', ok: cipherHash !== originalHash },
         },
     });
 
@@ -149,8 +149,7 @@ export async function runVerification(file: File, onStep: (u: StepUpdate) => voi
             fingerprint: storedHash,
             preview: hexPreview(stored),
             previewKind: 'hex',
-            check: { label: 'Matches the scrambled version — not your file', ok: storedHash === cipherHash && storedHash !== originalHash },
-            note: `Stored as transfer ${init.id.slice(0, 8)}… — it deletes itself automatically within a few hours.`,
+            check: { label: 'Still scrambled — we can’t read it', ok: storedHash === cipherHash && storedHash !== originalHash },
         },
     });
 
@@ -162,7 +161,7 @@ export async function runVerification(file: File, onStep: (u: StepUpdate) => voi
         id: 'decrypted', status: 'done',
         evidence: {
             fingerprint: decryptedHash,
-            check: { label: 'Matches your original file exactly', ok: decryptedHash === originalHash },
+            check: { label: 'Exactly the same as your original', ok: decryptedHash === originalHash },
         },
     });
 
@@ -176,8 +175,8 @@ export async function runVerification(file: File, onStep: (u: StepUpdate) => voi
     onStep({
         id: 'keycheck', status: 'done',
         evidence: {
-            note: `Your browser made ${contacted.length} request${contacted.length === 1 ? '' : 's'} during this test, to: ${hosts.join(', ')}.`,
-            check: { label: `Key found in ${leaks.length} of ${contacted.length} web addresses`, ok: leaks.length === 0 && contacted.length > 0 },
+            note: `We checked all ${contacted.length} messages your browser sent during the test (to ${hosts.join(' and ')}).`,
+            check: { label: leaks.length === 0 ? `Your key was sent 0 times` : `Your key was found in ${leaks.length} request${leaks.length === 1 ? '' : 's'}`, ok: leaks.length === 0 && contacted.length > 0 },
         },
     });
 
@@ -228,7 +227,7 @@ async function fingerprintUrl(url: string): Promise<string> {
 async function findLoadedEncryptionFiles(): Promise<{ label: string; url: string }[] | null> {
     const cryptoUrl = new URL(CRYPTO_MODULE_URL, location.href);
     if (!/\/assets\/crypto-[\w-]+\.js$/.test(cryptoUrl.pathname)) return null; // dev server
-    const found = [{ label: 'Encryption code', url: cryptoUrl.href }];
+    const found = [{ label: 'Locking code', url: cryptoUrl.href }];
 
     // The background encryption worker's file name is written into the main
     // app file; read it from there so we check the one this page would start.
@@ -236,7 +235,7 @@ async function findLoadedEncryptionFiles(): Promise<{ label: string; url: string
     if (main) {
         const text = await (await fetch(main.src, { cache: 'force-cache' })).text();
         const m = text.match(/cryptoWorker-[\w-]+\.js/);
-        if (m) found.push({ label: 'Background encryption worker', url: new URL(`/assets/${m[0]}`, location.origin).href });
+        if (m) found.push({ label: 'Background helper', url: new URL(`/assets/${m[0]}`, location.origin).href });
     }
     return found;
 }
