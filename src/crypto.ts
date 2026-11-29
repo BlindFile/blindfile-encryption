@@ -11,6 +11,13 @@ const IV_LENGTH = 12;
  * Generate a cryptographically secure AES-256-GCM key
  * This key ONLY exists in the browser and is shared via URL hash
  */
+/**
+ * Where this code was loaded from. On the live site this is the separate
+ * encryption file (/assets/crypto-<hash>.js) that /security fingerprints and
+ * compares with the public copy on GitHub.
+ */
+export const CRYPTO_MODULE_URL: string = import.meta.url;
+
 export async function generateEncryptionKey(): Promise<CryptoKey> {
     return await globalThis.crypto.subtle.generateKey(
         {

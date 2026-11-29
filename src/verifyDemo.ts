@@ -19,7 +19,7 @@ import { api } from './api';
 import { getDownloadTicket } from './downloadTicket';
 import {
     generateEncryptionKey, exportKey, encryptChunkInto, decryptChunk,
-    encryptMetadata, chunkAad, CHUNK_FORMAT_V2,
+    encryptMetadata, chunkAad, CHUNK_FORMAT_V2, CRYPTO_MODULE_URL,
 } from './crypto';
 
 /** Keep the demo light: one encrypted piece, a few seconds even on mobile. */
@@ -188,11 +188,86 @@ export async function runVerification(file: File, onStep: (u: StepUpdate) => voi
         && leaks.length === 0;
 }
 
-/** SHA-256 of the main script this page is running — "the exact code you have". */
-export async function currentCodeFingerprint(): Promise<{ file: string; fingerprint: string } | null> {
-    const script = Array.from(document.scripts).find((s) => /\/assets\/index-[^/]+\.js$/.test(s.src));
-    if (!script) return null; // dev server: no single bundle
-    const res = await fetch(script.src, { cache: 'force-cache' });
-    if (!res.ok) return null;
-    return { file: new URL(script.src).pathname, fingerprint: await sha256Hex(await res.arrayBuffer()) };
+// ============================================
+// "IS IT THE SAME CODE?" — compare what this browser loaded with GitHub
+// ============================================
+// The encryption code is built into its own files (/assets/crypto-<hash>.js
+// and /assets/cryptoWorker-<hash>.js). A robot builds the site from the same
+// commit and publishes those exact files and their fingerprints to the public
+// repo. Here we fingerprint the files THIS browser actually loaded and check
+// them against that public list.
+
+export const PUBLIC_CODE_REPO = 'https://github.com/kindleinthefire/blindfile-encryption';
+export const PUBLISHED_FINGERPRINTS_PAGE = `${PUBLIC_CODE_REPO}/blob/main/built/fingerprints.json`;
+const PUBLISHED_FINGERPRINTS_RAW = 'https://raw.githubusercontent.com/kindleinthefire/blindfile-encryption/main/built/fingerprints.json';
+
+export interface LoadedCodeFile {
+    label: string;
+    /** e.g. "assets/crypto-CROj3Vj2.js" — the key used in fingerprints.json */
+    path: string;
+    url: string;
+    fingerprint: string;
+    /** What GitHub lists for this exact file name, if anything. */
+    published: string | null;
+}
+
+export type CodeMatchStatus = 'match' | 'mismatch' | 'pending' | 'unavailable' | 'dev';
+
+export interface CodeMatch {
+    status: CodeMatchStatus;
+    files: LoadedCodeFile[];
+}
+
+async function fingerprintUrl(url: string): Promise<string> {
+    const res = await fetch(url, { cache: 'force-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return sha256Hex(await res.arrayBuffer());
+}
+
+/** Find the encryption files this page is really using. */
+async function findLoadedEncryptionFiles(): Promise<{ label: string; url: string }[] | null> {
+    const cryptoUrl = new URL(CRYPTO_MODULE_URL, location.href);
+    if (!/\/assets\/crypto-[\w-]+\.js$/.test(cryptoUrl.pathname)) return null; // dev server
+    const found = [{ label: 'Encryption code', url: cryptoUrl.href }];
+
+    // The background encryption worker's file name is written into the main
+    // app file; read it from there so we check the one this page would start.
+    const main = Array.from(document.scripts).find((s) => /\/assets\/index-[^/]+\.js$/.test(s.src));
+    if (main) {
+        const text = await (await fetch(main.src, { cache: 'force-cache' })).text();
+        const m = text.match(/cryptoWorker-[\w-]+\.js/);
+        if (m) found.push({ label: 'Background encryption worker', url: new URL(`/assets/${m[0]}`, location.origin).href });
+    }
+    return found;
+}
+
+export async function compareWithPublishedCode(): Promise<CodeMatch> {
+    const loaded = await findLoadedEncryptionFiles();
+    if (!loaded) return { status: 'dev', files: [] };
+
+    const files: LoadedCodeFile[] = await Promise.all(loaded.map(async (f) => ({
+        label: f.label,
+        path: new URL(f.url).pathname.replace(/^\//, ''),
+        url: f.url,
+        fingerprint: await fingerprintUrl(f.url),
+        published: null,
+    })));
+
+    let published: Record<string, string>;
+    try {
+        const res = await fetch(PUBLISHED_FINGERPRINTS_RAW, { cache: 'no-store' });
+        if (res.status === 404) {
+            published = {}; // list not published yet → "catching up", not an error
+        } else {
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            published = ((await res.json()) as { files?: Record<string, string> }).files ?? {};
+        }
+    } catch {
+        return { status: 'unavailable', files };
+    }
+
+    for (const f of files) f.published = published[f.path] ?? null;
+    if (files.some((f) => f.published !== null && f.published !== f.fingerprint)) return { status: 'mismatch', files };
+    if (files.some((f) => f.published === null)) return { status: 'pending', files };
+    return { status: 'match', files };
 }
