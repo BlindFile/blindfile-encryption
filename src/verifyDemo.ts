@@ -229,13 +229,24 @@ async function findLoadedEncryptionFiles(): Promise<{ label: string; url: string
     if (!/\/assets\/crypto-[\w-]+\.js$/.test(cryptoUrl.pathname)) return null; // dev server
     const found = [{ label: 'Locking code', url: cryptoUrl.href }];
 
-    // The background encryption worker's file name is written into the main
-    // app file; read it from there so we check the one this page would start.
+    // The background encryption worker's file name is written into whichever
+    // app file starts it. Look in the main app file first, then in every other
+    // code file this page has loaded (pages are split into their own files).
+    const candidates = new Set<string>();
     const main = Array.from(document.scripts).find((s) => /\/assets\/index-[^/]+\.js$/.test(s.src));
-    if (main) {
-        const text = await (await fetch(main.src, { cache: 'force-cache' })).text();
-        const m = text.match(/cryptoWorker-[\w-]+\.js/);
-        if (m) found.push({ label: 'Background helper', url: new URL(`/assets/${m[0]}`, location.origin).href });
+    if (main) candidates.add(main.src);
+    for (const e of performance.getEntriesByType('resource')) {
+        if (/\/assets\/[^/]+\.js$/.test(e.name) && !/\/assets\/(crypto|cryptoWorker)-/.test(e.name)) candidates.add(e.name);
+    }
+    for (const src of candidates) {
+        try {
+            const text = await (await fetch(src, { cache: 'force-cache' })).text();
+            const m = text.match(/cryptoWorker-[\w-]+\.js/);
+            if (m) {
+                found.push({ label: 'Background helper', url: new URL(`/assets/${m[0]}`, location.origin).href });
+                break;
+            }
+        } catch { /* try the next file */ }
     }
     return found;
 }
