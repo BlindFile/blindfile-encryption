@@ -32,6 +32,8 @@ export interface StepEvidence {
     fingerprint?: string;
     preview?: string;
     previewKind?: 'text' | 'hex';
+    /** The throwaway key made for this test, shown so people can see what a key is. */
+    key?: string;
     note?: string;
     /** Step-specific pass/fail comparison shown to the user. */
     check?: { label: string; ok: boolean };
@@ -118,6 +120,7 @@ export async function runVerification(file: File, onStep: (u: StepUpdate) => voi
             fingerprint: cipherHash,
             preview: hexPreview(cipher),
             previewKind: 'hex',
+            key: keyString,
             check: { label: 'Looks nothing like your file', ok: cipherHash !== originalHash },
         },
     });
@@ -157,10 +160,13 @@ export async function runVerification(file: File, onStep: (u: StepUpdate) => voi
     onStep({ id: 'decrypted', status: 'running' });
     const decrypted = new Uint8Array(await decryptChunk(key, stored.slice().buffer, aad));
     const decryptedHash = await sha256Hex(decrypted);
+    const dp = originalPreview(decrypted);
     onStep({
         id: 'decrypted', status: 'done',
         evidence: {
             fingerprint: decryptedHash,
+            preview: dp.preview,
+            previewKind: dp.kind,
             check: { label: 'Exactly the same as your original', ok: decryptedHash === originalHash },
         },
     });
