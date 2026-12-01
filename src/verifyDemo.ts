@@ -202,9 +202,9 @@ export async function runVerification(file: File, onStep: (u: StepUpdate) => voi
 // repo. Here we fingerprint the files THIS browser actually loaded and check
 // them against that public list.
 
-export const PUBLIC_CODE_REPO = 'https://github.com/kindleinthefire/blindfile-encryption';
+export const PUBLIC_CODE_REPO = 'https://github.com/BlindFile/blindfile-encryption';
 export const PUBLISHED_FINGERPRINTS_PAGE = `${PUBLIC_CODE_REPO}/blob/main/built/fingerprints.json`;
-const PUBLISHED_FINGERPRINTS_RAW = 'https://raw.githubusercontent.com/kindleinthefire/blindfile-encryption/main/built/fingerprints.json';
+const PUBLISHED_FINGERPRINTS_RAW = 'https://raw.githubusercontent.com/BlindFile/blindfile-encryption/main/built/fingerprints.json';
 
 export interface LoadedCodeFile {
     label: string;
