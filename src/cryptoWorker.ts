@@ -95,7 +95,7 @@ ctx.onmessage = async (e: MessageEvent) => {
                 etag = response.headers.get('ETag');
                 if (response.body) await response.body.cancel().catch(() => { });
                 if (!etag) {
-                    throw new Error('R2 did not return an ETag — check the bucket CORS ExposeHeaders config.');
+                    throw new Error('R2 did not return an ETag. Check the bucket CORS ExposeHeaders config.');
                 }
             }
 

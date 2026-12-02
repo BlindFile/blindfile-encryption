@@ -92,7 +92,7 @@ export function makeSampleFile(): File {
  * Resolves true when every check passed.
  */
 export async function runVerification(file: File, onStep: (u: StepUpdate) => void): Promise<boolean> {
-    if (file.size === 0) throw new Error('That file is empty — pick a file with something in it.');
+    if (file.size === 0) throw new Error('That file is empty. Pick a file with something in it.');
     if (file.size > VERIFY_MAX_BYTES) throw new Error('Please use a file under 5MB for the test.');
 
     // Everything the browser fetches from here on is checked for the key in step 5.
@@ -132,7 +132,7 @@ export async function runVerification(file: File, onStep: (u: StepUpdate) => voi
     try {
         const encryptedMetadata = await encryptMetadata({ name: file.name, type: file.type, v: CHUNK_FORMAT_V2 }, key);
         init = await api.initUpload('encrypted-payload.bin', plain.length, 'application/octet-stream', encryptedMetadata, 10 * 1024 * 1024);
-        if (init.totalParts !== 1) throw new Error('Unexpected upload layout — please try a smaller file.');
+        if (init.totalParts !== 1) throw new Error('Unexpected upload layout. Please try a smaller file.');
         const signed = await api.signParts(init.id, [1], init.ownerToken);
         const etag = await api.putPart(signed.parts[0].uploadUrl, cipher);
         await api.completeUpload(init.id, [{ partNumber: 1, etag }], init.ownerToken);
@@ -152,7 +152,7 @@ export async function runVerification(file: File, onStep: (u: StepUpdate) => voi
             fingerprint: storedHash,
             preview: hexPreview(stored),
             previewKind: 'hex',
-            check: { label: 'Still scrambled — we can’t read it', ok: storedHash === cipherHash && storedHash !== originalHash },
+            check: { label: 'Still scrambled: we can’t read it', ok: storedHash === cipherHash && storedHash !== originalHash },
         },
     });
 
