@@ -9,7 +9,20 @@ const ALGORITHM = 'AES-GCM';
 const KEY_LENGTH = 256;
 const IV_LENGTH = 12;
 const SALT_LENGTH = 16;
-const PBKDF2_ITERATIONS = 100000;
+// KDF VERSIONS. The version travels in the link (#...&k=2) so messages made
+// before a change still open.
+//   1: PBKDF2-HMAC-SHA-256, 100,000 iterations (messages before Dec 2026).
+//   2: PBKDF2-HMAC-SHA-256, 600,000 iterations (OWASP's current guidance).
+// Tampering with the marker can only make decryption fail, never weaken it:
+// the key is derived from the password either way, and AES-GCM rejects a
+// wrong key.
+export const KDF_V1_ITERATIONS = 100_000;
+export const KDF_V2_ITERATIONS = 600_000;
+export const CURRENT_KDF_VERSION = 2;
+
+export function iterationsForKdf(version: number): number {
+    return version === 2 ? KDF_V2_ITERATIONS : KDF_V1_ITERATIONS;
+}
 
 /**
  * Generate a random salt for PBKDF2
@@ -23,7 +36,8 @@ export function generateSalt(): Uint8Array {
  */
 export async function deriveKeyFromPassword(
     password: string,
-    salt: Uint8Array
+    salt: Uint8Array,
+    iterations: number = KDF_V2_ITERATIONS
 ): Promise<CryptoKey> {
     // Convert password to key material
     const encoder = new TextEncoder();
@@ -42,7 +56,7 @@ export async function deriveKeyFromPassword(
         {
             name: 'PBKDF2',
             salt: new Uint8Array(salt) as unknown as Uint8Array<ArrayBuffer>,
-            iterations: PBKDF2_ITERATIONS,
+            iterations,
             hash: 'SHA-256'
         },
         keyMaterial,
@@ -59,12 +73,12 @@ export async function deriveKeyFromPassword(
 export async function encryptMessage(
     text: string,
     password: string
-): Promise<{ encryptedBlob: Blob; salt: string }> {
+): Promise<{ encryptedBlob: Blob; salt: string; kdf: number }> {
     // Generate random salt
     const salt = generateSalt();
 
-    // Derive key from password
-    const key = await deriveKeyFromPassword(password, salt);
+    // Derive key from password (current KDF version)
+    const key = await deriveKeyFromPassword(password, salt, iterationsForKdf(CURRENT_KDF_VERSION));
 
     // Generate IV
     const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
@@ -89,7 +103,8 @@ export async function encryptMessage(
 
     return {
         encryptedBlob,
-        salt: saltToBase64(salt)
+        salt: saltToBase64(salt),
+        kdf: CURRENT_KDF_VERSION,
     };
 }
 
@@ -99,13 +114,14 @@ export async function encryptMessage(
 export async function decryptMessage(
     encryptedBlob: Blob,
     password: string,
-    saltBase64: string
+    saltBase64: string,
+    kdfVersion: number = 1
 ): Promise<string> {
     // Parse salt from base64
     const salt = base64ToSalt(saltBase64);
 
-    // Derive key from password
-    const key = await deriveKeyFromPassword(password, salt);
+    // Derive key from password, with the iteration count the link names
+    const key = await deriveKeyFromPassword(password, salt, iterationsForKdf(kdfVersion));
 
     // Read blob as ArrayBuffer
     const combined = await encryptedBlob.arrayBuffer();
@@ -159,30 +175,32 @@ export function base64ToSalt(base64url: string): Uint8Array {
 
 /**
  * Parse BlindText hash from URL
- * Format: #salt=<base64>&type=message
+ * Format: #salt=<base64>&type=message[&k=<kdf version>]  (no k = version 1)
  */
 export function parseBlindTextHash(hash: string): {
     isBlindText: boolean;
     salt: string | null;
+    kdf: number;
 } {
     if (!hash || !hash.includes('type=message')) {
-        return { isBlindText: false, salt: null };
+        return { isBlindText: false, salt: null, kdf: 1 };
     }
 
     const params = new URLSearchParams(hash.replace('#', ''));
     const salt = params.get('salt');
     const type = params.get('type');
+    const kdf = params.get('k') === '2' ? 2 : 1;
 
     if (type === 'message' && salt) {
-        return { isBlindText: true, salt };
+        return { isBlindText: true, salt, kdf };
     }
 
-    return { isBlindText: false, salt: null };
+    return { isBlindText: false, salt: null, kdf: 1 };
 }
 
 /**
  * Generate BlindText download URL
  */
-export function generateBlindTextUrl(uploadId: string, salt: string): string {
-    return `${window.location.origin}/download/${uploadId}#salt=${salt}&type=message`;
+export function generateBlindTextUrl(uploadId: string, salt: string, kdf: number = CURRENT_KDF_VERSION): string {
+    return `${window.location.origin}/download/${uploadId}#salt=${salt}&type=message&k=${kdf}`;
 }
